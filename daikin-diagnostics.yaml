@@ -1,0 +1,63 @@
+# S21 diagnostics: temporary file, it does NOT control the air conditioner.
+# Sends the F8 read request every 5 seconds and logs every byte.
+#   >>> sent by the ESP    <<< received on D7
+# Board: Wemos D1 mini (ESP8266). TX on D8, RX on D7.
+
+substitutions:
+  name: daikin-hallway
+  friendly_name: Daikin Hallway
+  ap_ssid: Daikin Hallway Setup
+
+esphome:
+  name: ${name}
+  friendly_name: ${friendly_name}
+  min_version: "2026.11.0"
+
+esp8266:
+  board: d1_mini
+
+logger:
+  baud_rate: 115200      # keeps UART0 busy, so ESPHome uses the SOFTWARE serial on D8/D7
+
+api:
+  encryption:
+    key: !secret daikin_api_key
+
+ota:
+  - platform: esphome
+    password: !secret daikin_ota_password
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  ap:
+    ssid: ${ap_ssid}
+    password: !secret daikin_ap_password
+
+captive_portal:
+
+uart:
+  id: s21_uart
+  tx_pin:
+    number: GPIO15       # D8
+    inverted: true       # the BC547 inverts the signal
+  rx_pin: GPIO13         # D7
+  baud_rate: 2400
+  data_bits: 8
+  parity: EVEN
+  stop_bits: 2
+  debug:
+    direction: BOTH
+    dummy_receiver: true
+    after:
+      timeout: 150ms
+    sequence:
+      - lambda: UARTDebug::log_hex(direction, bytes, ' ');
+
+interval:
+  - interval: 5s
+    startup_delay: 20s
+    then:
+      - uart.write:
+          id: s21_uart
+          data: [0x02, 0x46, 0x38, 0x7E, 0x03]   # STX F 8 checksum ETX
