@@ -344,7 +344,15 @@ Circuit and controls are the same. In the code, only the names and the whole-sys
 
 **How much each unit uses:** each indoor unit has its own heating and cooling counters. In a one-hour test with only the kitchen unit heating, its counter rose by 0.3 kWh, the hallway one did not move, and the whole-system counter also rose by 0.3 kWh. The power reading, added up over that hour, gave 0.29 kWh.
 
-**Why whole-system energy is on the hallway unit only:** this counter is shared between the indoor units, so reading it from both would count the same kWh twice in the Energy dashboard. For the same reason, do not add it to the dashboard together with the counters of the single units.
+**Why whole-system energy is on the hallway unit only:** this counter is shared between the indoor units, so reading it from both would count the same kWh twice in the Energy dashboard.
+
+**How to add the consumption to the Energy dashboard:** the total and the single units can be there together, as long as the units are marked as part of the total.
+
+1. For each unit, create a **Group > Sensor group** helper. Select its two counters, heating and cooling, and set the type to **Sum**.
+2. In the Energy dashboard, add the whole-system counter as an individual device.
+3. Add the two sums, one per unit. In each one, choose the whole-system counter as the **Upstream device**, so the same kWh are not counted twice.
+
+The sums record consumption from the moment you create them. At first the dashboard may warn that their statistics are missing: the warning goes away after a few minutes.
 
 For the kitchen file, copy the hallway one and change these lines:
 
