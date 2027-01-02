@@ -9,7 +9,7 @@ substitutions:
 esphome:
   name: ${name}
   friendly_name: ${friendly_name}
-  min_version: "2026.11.0"
+  min_version: "2026.12.3"   # software serial fix for the ESP8266
 
 esp8266:
   board: d1_mini
@@ -63,17 +63,40 @@ climate:
 sensor:
   - platform: daikin_s21
     update_interval: 10s
+    # delta: 0.0 sends a value only when it changes
     inside_temperature:
       id: indoor_temp
       name: Indoor temperature
+      filters:
+        - delta: 0.0
     outside_temperature:
       name: Outdoor temperature
+      filters:
+        - delta: 0.0
     coil_temperature:
       name: Coil temperature
+      filters:
+        - delta: 0.0
     fan_speed:
       name: Fan speed
+      filters:
+        - delta: 20      # ignores the constant 10 RPM swing
     compressor_frequency:
       name: Compressor frequency
+      filters:
+        - delta: 0.0
+    energy_heating:      # this indoor unit only
+      name: Heating energy
+      filters:
+        - delta: 0.0
+    energy_cooling:      # this indoor unit only
+      name: Cooling energy
+      filters:
+        - delta: 0.0
+    power:               # this indoor unit only, indicative
+      name: Power
+      filters:
+        - delta: 0.0
   - platform: uptime
     name: Uptime         # back to zero means the board restarted
     update_interval: 60s

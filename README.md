@@ -15,7 +15,7 @@ What you get for each indoor unit:
 - **Controls:** mode, temperature, fan speed, vertical swing, Powerful and Econo
 - **Temperatures:** indoor, outdoor and coil
 - **Operation:** fan speed in RPM, compressor frequency, defrost
-- **Energy:** a kWh counter, one for the whole system
+- **Energy:** power draw and kWh counters for heating and cooling, plus one kWh counter for the whole system
 
 ---
 
@@ -176,7 +176,7 @@ D8 must be low at power-on, otherwise the D1 mini does not start.
 
 ## ESPHome code
 
-The firmware uses the [asund/esphome-daikin-s21](https://github.com/asund/esphome-daikin-s21) component and was tested with ESPHome 2026.12.2. This is the complete file for the hallway unit:
+The firmware uses the [asund/esphome-daikin-s21](https://github.com/asund/esphome-daikin-s21) component and was tested with ESPHome 2026.12.3. This is the complete file for the hallway unit:
 
 ```yaml
 # Daikin ATXF35A5V1B (hallway) - local control through the S21 port
@@ -190,7 +190,7 @@ substitutions:
 esphome:
   name: ${name}
   friendly_name: ${friendly_name}
-  min_version: "2026.11.0"
+  min_version: "2026.12.3"   # software serial fix for the ESP8266
 
 esp8266:
   board: d1_mini
@@ -244,19 +244,44 @@ climate:
 sensor:
   - platform: daikin_s21
     update_interval: 10s
+    # delta: 0.0 sends a value only when it changes
     inside_temperature:
       id: indoor_temp
       name: Indoor temperature
+      filters:
+        - delta: 0.0
     outside_temperature:
       name: Outdoor temperature
+      filters:
+        - delta: 0.0
     coil_temperature:
       name: Coil temperature
+      filters:
+        - delta: 0.0
     fan_speed:
       name: Fan speed
+      filters:
+        - delta: 20      # ignores the constant 10 RPM swing
     compressor_frequency:
       name: Compressor frequency
-    energy:              # on one unit only: the counter is shared
+      filters:
+        - delta: 0.0
+    energy:              # whole system: on one unit only, the counter is shared
       name: Energy
+      filters:
+        - delta: 0.0
+    energy_heating:      # this indoor unit only
+      name: Heating energy
+      filters:
+        - delta: 0.0
+    energy_cooling:      # this indoor unit only
+      name: Cooling energy
+      filters:
+        - delta: 0.0
+    power:               # this indoor unit only, indicative
+      name: Power
+      filters:
+        - delta: 0.0
   - platform: uptime
     name: Uptime         # back to zero means the board restarted
     update_interval: 60s
@@ -288,6 +313,8 @@ text_sensor:
 
 **Do not remove `baud_rate: 115200` from the logger.** It forces ESPHome to use the software serial on D8 and D7. At startup, the log must show `Using software serial`.
 
+**The `delta` filters** send a value to Home Assistant only when it changes. The fan has a higher threshold because its reading keeps swinging by 10 RPM.
+
 Passwords and keys go in the `secrets.yaml` file, which must never be published:
 
 ```yaml
@@ -302,19 +329,22 @@ daikin_ap_password: "choose-a-password"
 
 ## Differences between the hallway and kitchen units
 
-Circuit and controls are the same. In the code, only the names and the energy sensor change: energy is enabled **on the hallway unit only**.
+Circuit and controls are the same. In the code, only the names and the whole-system energy sensor change: that sensor is enabled **on the hallway unit only**.
 
 |  | Hallway | Kitchen |
 | --- | --- | --- |
 | Indoor unit | ATXF35A5V1B | ATXF25A5V1B |
 | Device name | `daikin-hallway` | `daikin-kitchen` |
-| Energy in kWh | yes, for the whole system | no |
+| Whole-system energy | yes | no |
+| Heating energy, cooling energy and power | own values | own values |
 | Indoor temperature, coil and fan | own values | own values |
 | Outdoor temperature | shared | shared |
 | Mode, fan, swing, Powerful, Econo | yes | yes |
 | “Model” sensor | stays empty | stays empty |
 
-**Why energy is on the hallway unit only:** it is a choice, not a limit of the kitchen unit. According to the component’s documentation, the energy counter is shared between the indoor units. Reading it from both would count the same kWh twice in the Energy dashboard. For the same reason, **this counter cannot tell how much each unit uses**.
+**How much each unit uses:** each indoor unit has its own heating and cooling counters. In a one-hour test with only the kitchen unit heating, its counter rose by 0.3 kWh, the hallway one did not move, and the whole-system counter also rose by 0.3 kWh. The power reading, added up over that hour, gave 0.29 kWh.
+
+**Why whole-system energy is on the hallway unit only:** this counter is shared between the indoor units, so reading it from both would count the same kWh twice in the Energy dashboard. For the same reason, do not add it to the dashboard together with the counters of the single units.
 
 For the kitchen file, copy the hallway one and change these lines:
 
@@ -325,11 +355,13 @@ substitutions:
   ap_ssid: Daikin Kitchen Setup
 ```
 
-Then delete the two energy sensor lines:
+Then delete the whole-system energy sensor:
 
 ```yaml
     energy:
       name: Energy
+      filters:
+        - delta: 0.0
 ```
 
 ![Finished board installed in the indoor unit, with step-down, ESP and S21 port labelled](images/installed-board.jpg)
@@ -438,15 +470,17 @@ With the hardware serial, only 1 reply out of 10 was complete; the others had lo
 ## Known limits
 
 - **If the air conditioner loses power while the D1 mini runs on USB**, the component disables the readings that get no reply after a few `Timeout` messages (`disabling ... as unsupported`). If some sensors stay empty, restart the D1 mini.
-- **Isolated errors:** two `Rx ACK: Unexpected` events appeared during testing, about two and a half hours apart. Readings then resumed on their own. The cause is unknown.
-- **Energy counter:** after a power cut it went from 1799.3 down to 1799.0 kWh. The component’s documentation mentions small drops of this kind.
+- **Isolated errors:** with ESPHome 2026.12.2, two `Rx ACK: Unexpected` errors appeared during bench tests. They were in separate runs, 7 minutes and 13 seconds after a restart. With 2026.12.3 there were no communication errors in almost 86 hours of logging, although the air conditioners were mostly off.
+- **Energy counter:** with ESPHome 2026.12.2, after a power cut and a board restart it went from 1799.3 down to 1799.0 kWh. It has not dropped in the restarts since then.
+- **Energy totals:** heating and cooling of both units added up to 1937.2 kWh, while the whole-system counter read 1800.8 kWh. I do not know why, so I trust the unit counters for new consumption, not for past totals.
+- **Humidity:** the component has a humidity sensor, but on my units it always reads 50%, even while drying, when a separate hygrometer in the same room read about 60%. I left it out of the code.
 - **“Model” sensor:** it stays empty on both units. You can remove it from the code.
 
 ## Files
 
 | File | Use |
 | --- | --- |
-| `daikin-hallway.yaml` | final firmware, with the energy sensor |
+| `daikin-hallway.yaml` | final firmware, with the whole-system energy sensor |
 | `daikin-kitchen.yaml` | final firmware for the second unit |
 | `daikin-diagnostics.yaml` | communication test |
 | `secrets.yaml.example` | template for passwords and keys |
